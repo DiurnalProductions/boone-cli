@@ -66,7 +66,7 @@ export async function runSetup(): Promise<void> {
   console.log('Step 1 — Knowledge packs\n');
 
   try {
-    const catalog = await getCatalogWithStatus();
+    const { items: catalog } = await getCatalogWithStatus();
     const availableCount = catalog.filter((p) => !p.installed).length;
 
     if (availableCount === 0 && installedPackCount > 0) {
@@ -95,8 +95,9 @@ export async function runSetup(): Promise<void> {
       }
     }
   } catch (err) {
-    console.log(`Could not reach OKFBase catalog: ${err instanceof Error ? err.message : 'unknown error'}`);
-    console.log('You can install packs later with: boone install\n');
+    console.log(`Could not load catalog: ${err instanceof Error ? err.message : 'unknown error'}`);
+    console.log('Point Boone at a local catalog: boone catalog use ./path/to/OKFBase');
+    console.log('Or install packs directly: boone install ./path/to/pack\n');
   }
 
   // Step 2: default answer mode

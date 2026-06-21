@@ -232,8 +232,8 @@ export async function installPack(
   source: string,
   options: { update?: boolean } = {},
 ): Promise<PackInfo> {
-  const { resolveCatalogPack } = await import('./registry.js');
-  const { fetchAndExtractPack } = await import('./remote.js');
+  const { resolveCatalogPack, getCatalogContext, clearCatalogContextCache } = await import('./registry.js');
+  const { installPackFromCatalogEntry } = await import('./catalog-install.js');
 
   const catalogEntry = await resolveCatalogPack(source);
   if (catalogEntry) {
@@ -245,8 +245,11 @@ export async function installPack(
       }
     }
 
-    process.stderr.write(`Fetching ${catalogEntry.name} from OKFBase...\n`);
-    const destPath = await fetchAndExtractPack(catalogEntry);
+    const ctx = await getCatalogContext();
+    const origin = ctx.kind === 'local' ? 'local catalog' : 'catalog';
+    process.stderr.write(`Installing ${catalogEntry.name} from ${origin}...\n`);
+    const destPath = await installPackFromCatalogEntry(catalogEntry, ctx.catalogRoot);
+    clearCatalogContextCache();
     return finalizePackInstall(destPath, catalogEntry.id);
   }
 

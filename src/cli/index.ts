@@ -13,7 +13,7 @@ import {
 import { getNode, getPrerequisiteChain, resolveConceptRef } from '../okf/graph.js';
 import { formatNearHits, formatNearMatchNotice, formatSearchResult, viewCommands } from './format.js';
 import { existsSync } from 'node:fs';
-import { runCatalogList, runCatalogInstall } from './catalog.js';
+import { runCatalogList, runCatalogInstall, runCatalogUse } from './catalog.js';
 import { runLlmList, runLlmSelect, runLlmStatus, runLlmUse } from './llm.js';
 import { runBridge } from './bridge.js';
 import { runSetup } from './setup.js';
@@ -331,13 +331,22 @@ program
 
 const catalog = program
   .command('catalog')
-  .description('Browse and install packs from the OKFBase registry');
+  .description('Browse and install packs from the configured catalog (remote or local)');
+
+catalog
+  .command('use [path]')
+  .description('Use a local catalog.json or repo directory (pass --reset for default OKFBase)')
+  .option('--reset', 'Reset to the default remote OKFBase catalog')
+  .option('--root <dir>', 'Root for resolving relative local pack paths in the catalog')
+  .action(async (path: string | undefined, opts: { reset?: boolean; root?: string }) => {
+    await runCatalogUse(path, opts);
+  });
 
 catalog
   .command('list', { isDefault: true })
-  .description('List packs available in the OKFBase catalog')
+  .description('List packs available in the configured catalog')
   .option('--json', 'Output as JSON')
-  .option('--refresh', 'Refresh catalog from GitHub')
+  .option('--refresh', 'Refresh catalog from source')
   .action(async (opts: { json?: boolean; refresh?: boolean }) => {
     await runCatalogList(opts);
   });
@@ -418,7 +427,8 @@ program
     console.log(`  Local LLM:     ${report.localLlmAvailable ? `available (${report.localLlmType})` : 'not detected'}`);
     console.log(`  Answer mode:   ${report.defaultAnswerMode} (default for query/explain)`);
     console.log(`  Cloud keys:    ${report.cloudProvidersConfigured.length > 0 ? report.cloudProvidersConfigured.join(', ') : 'none'}`);
-    console.log(`  OKFBase:       ${report.registryReachable ? `reachable (${report.catalogPackCount} packs)` : 'unreachable'}`);
+    console.log(`  Catalog:       ${report.catalogKind === 'local' ? 'local' : 'remote'} — ${report.catalogSource}`);
+    console.log(`  Catalog packs: ${report.registryReachable ? report.catalogPackCount : 'unavailable'}`);
 
     if (report.issues.length > 0) {
       console.log('\nIssues:');

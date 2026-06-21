@@ -19,7 +19,7 @@ import { getCachedLlmResponse, setCachedLlmResponse } from '../storage/cache.js'
 import { loadPacks } from '../okf/loader.js';
 import { loadGraphIndex } from '../okf/graph.js';
 import { PACKS_DIR } from '../storage/paths.js';
-import { checkRegistryReachable, listCatalogPacks } from '../okf/registry.js';
+import { checkRegistryReachable, loadCatalogContext } from '../okf/registry.js';
 
 function assessComplexity(query: string, nodes: ConceptNode[]): 'low' | 'medium' | 'high' {
   const packs = new Set(nodes.map((n) => n.packId));
@@ -287,14 +287,20 @@ export async function runDoctor(): Promise<DoctorReport> {
 
   const registryReachable = await checkRegistryReachable();
   let catalogPackCount = 0;
+  let catalogSource = 'unknown';
+  let catalogKind: 'local' | 'remote' = 'remote';
   if (registryReachable) {
     try {
-      catalogPackCount = (await listCatalogPacks()).length;
+      const ctx = await loadCatalogContext();
+      catalogPackCount = ctx.catalog.packs.length;
+      catalogSource = ctx.label;
+      catalogKind = ctx.kind;
     } catch {
       /* ignore */
     }
   } else {
-    suggestions.push('OKFBase catalog unreachable — check network or registry.url in settings');
+    const location = settings.registry?.path ? 'local catalog path' : 'registry.url';
+    suggestions.push(`Catalog unavailable — check ${location} in settings or run: boone catalog use <path>`);
   }
 
   return {
@@ -306,6 +312,8 @@ export async function runDoctor(): Promise<DoctorReport> {
     localLlmType: local ? `${local.name}${settings.llm?.localModel ? `/${settings.llm.localModel}` : ''}` : undefined,
     cloudProvidersConfigured: cloudConfigured,
     registryReachable,
+    catalogSource,
+    catalogKind,
     catalogPackCount,
     defaultAnswerMode: getDefaultAnswerMode(settings),
     issues,

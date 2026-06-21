@@ -7,7 +7,7 @@ import { BOONE_HOME, PACKS_DIR } from '../storage/paths.js';
 import { ensureBooneHome } from '../storage/settings.js';
 
 export async function downloadGithubPack(
-  source: CatalogPackEntry['source'],
+  source: Extract<CatalogPackEntry['source'], { type: 'github' }>,
 ): Promise<string> {
   const url = `https://codeload.github.com/${source.owner}/${source.repo}/tar.gz/${source.ref}`;
   const workDir = join(BOONE_HOME, '.tmp', `${source.repo}-${Date.now()}`);
@@ -68,14 +68,6 @@ export async function cleanupTempDir(extractedPath: string): Promise<void> {
 }
 
 export async function fetchAndExtractPack(entry: CatalogPackEntry): Promise<string> {
-  if (entry.source.type !== 'github') {
-    throw new Error(`Unsupported pack source type: ${entry.source.type}`);
-  }
-
-  const extracted = await downloadGithubPack(entry.source);
-  try {
-    return await installDownloadedPack(extracted, entry.id);
-  } finally {
-    await cleanupTempDir(extracted);
-  }
+  const { installPackFromCatalogEntry } = await import('./catalog-install.js');
+  return installPackFromCatalogEntry(entry, '');
 }
