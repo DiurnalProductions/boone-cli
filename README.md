@@ -919,4 +919,4 @@ packs/          Sample local packs for development
 
 ## License
 
-MIT
+MIT NON-AI — see [LICENSE](LICENSE).

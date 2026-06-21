@@ -21,7 +21,7 @@
     "llm"
   ],
   "author": "",
-  "license": "MIT",
+  "license": "MIT-NON-AI",
   "dependencies": {
     "@inquirer/prompts": "^8.5.2",
     "commander": "^13.1.0",
