@@ -1,0 +1,151 @@
+import { checkbox, confirm } from '@inquirer/prompts';
+import type { CatalogPackEntry, PackInfo } from '../core/types.js';
+import { listCatalogPacks } from '../okf/registry.js';
+import { loadPacks, installPack } from '../okf/loader.js';
+import { buildGraphIndex } from '../okf/graph.js';
+
+export interface CatalogListItem extends CatalogPackEntry {
+  installed: boolean;
+}
+
+export async function getCatalogWithStatus(force = false): Promise<CatalogListItem[]> {
+  const [catalog, installed] = await Promise.all([
+    listCatalogPacks(force),
+    loadPacks(),
+  ]);
+  const installedIds = new Set(installed.map((p) => p.id));
+
+  return catalog.map((pack) => ({
+    ...pack,
+    installed: installedIds.has(pack.id),
+  }));
+}
+
+export function formatCatalogList(items: CatalogListItem[], json = false): string | object {
+  if (json) {
+    return {
+      source: 'https://github.com/DiurnalProductions/OKFBase',
+      packs: items.map(({ installed, ...pack }) => ({ ...pack, installed })),
+    };
+  }
+
+  if (items.length === 0) {
+    return 'No packs in catalog.';
+  }
+
+  const lines = ['OKFBase catalog\n'];
+  for (const pack of items) {
+    const status = pack.installed ? '[installed]' : '[available]';
+    const tags = pack.tags?.length ? `  tags: ${pack.tags.join(', ')}` : '';
+    lines.push(`${status} ${pack.id}`);
+    lines.push(`         ${pack.name} v${pack.version ?? '?'}`);
+    if (pack.description) lines.push(`         ${pack.description}`);
+    if (tags) lines.push(tags);
+    lines.push('');
+  }
+
+  lines.push(`Run: boone catalog install   # interactive selection`);
+  lines.push(`Run: boone install <pack-id>  # install one or more by id`);
+  return lines.join('\n');
+}
+
+function isInteractive(): boolean {
+  return Boolean(process.stdin.isTTY && process.stdout.isTTY);
+}
+
+export async function promptPackSelection(
+  items: CatalogListItem[],
+): Promise<string[]> {
+  const available = items.filter((p) => !p.installed);
+
+  if (available.length === 0) {
+    console.log('All catalog packs are already installed.');
+    return [];
+  }
+
+  const selected = await checkbox({
+    message: 'Select packs to install from OKFBase',
+    choices: available.map((pack) => ({
+      name: `${pack.id} — ${pack.name}`,
+      value: pack.id,
+      description: pack.description?.slice(0, 72),
+    })),
+    pageSize: 12,
+    loop: false,
+  });
+
+  return selected;
+}
+
+export async function installCatalogPacks(
+  packIds: string[],
+  options: { update?: boolean } = {},
+): Promise<PackInfo[]> {
+  const results: PackInfo[] = [];
+
+  for (const id of packIds) {
+    try {
+      const pack = await installPack(id, { update: options.update });
+      results.push(pack);
+      console.log(`✓ ${pack.name} (${pack.conceptCount} concepts)`);
+    } catch (err) {
+      console.error(`✗ ${id}: ${err instanceof Error ? err.message : 'install failed'}`);
+    }
+  }
+
+  if (results.length > 0) {
+    await buildGraphIndex(true);
+  }
+
+  return results;
+}
+
+export async function runCatalogList(options: { json?: boolean; refresh?: boolean }): Promise<void> {
+  const items = await getCatalogWithStatus(options.refresh);
+
+  if (options.json) {
+    console.log(JSON.stringify(formatCatalogList(items, true), null, 2));
+    return;
+  }
+
+  console.log(formatCatalogList(items, false));
+}
+
+export async function runCatalogInstall(options: {
+  packs?: string[];
+  update?: boolean;
+  yes?: boolean;
+}): Promise<void> {
+  const items = await getCatalogWithStatus();
+
+  let packIds = options.packs ?? [];
+
+  if (packIds.length === 0) {
+    if (!isInteractive()) {
+      console.error(
+        'No packs specified. In non-interactive mode, pass pack ids:\n  boone catalog install css-okf typescript-okf',
+      );
+      process.exit(1);
+    }
+    packIds = await promptPackSelection(items);
+  }
+
+  if (packIds.length === 0) {
+    return;
+  }
+
+  if (!options.yes && isInteractive()) {
+    const proceed = await confirm({
+      message: `Install ${packIds.length} pack(s) from OKFBase?`,
+      default: true,
+    });
+    if (!proceed) {
+      console.log('Cancelled.');
+      return;
+    }
+  }
+
+  console.log('');
+  const installed = await installCatalogPacks(packIds, { update: options.update });
+  console.log(`\nInstalled ${installed.length} of ${packIds.length} pack(s).`);
+}

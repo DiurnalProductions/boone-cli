@@ -1,0 +1,154 @@
+export interface Message {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+export interface ConceptFrontmatter {
+  id?: string;
+  title?: string;
+  pack?: string;
+  prerequisites?: string[];
+  related?: string[];
+  cross_pack?: string[];
+  tags?: string[];
+  [key: string]: unknown;
+}
+
+export interface ConceptNode {
+  id: string;
+  title: string;
+  pack: string;
+  packId: string;
+  filePath: string;
+  content: string;
+  prerequisites: string[];
+  related: string[];
+  crossPack: string[];
+  tags: string[];
+}
+
+export interface PackManifest {
+  id: string;
+  name: string;
+  version?: string;
+  description?: string;
+  concepts?: string[];
+}
+
+export interface PackInfo {
+  id: string;
+  name: string;
+  version?: string;
+  description?: string;
+  path: string;
+  conceptCount: number;
+}
+
+export interface GraphEdge {
+  from: string;
+  to: string;
+  type: 'prerequisite' | 'related' | 'cross_pack';
+  inferred?: boolean;
+  reason?: string;
+}
+
+export interface GraphIndex {
+  version: number;
+  builtAt: string;
+  nodes: Record<string, ConceptNode>;
+  edges: GraphEdge[];
+  inferredEdges?: GraphEdge[];
+  packIds: string[];
+}
+
+export interface GraphQueryResult {
+  nodes: ConceptNode[];
+  edges: GraphEdge[];
+  paths?: string[][];
+}
+
+export type RouteStrategy = 'graph' | 'local_llm' | 'cloud_llm';
+
+export interface ResponsePlan {
+  strategy: RouteStrategy;
+  reason: string;
+  query: string;
+  matchedNodes: ConceptNode[];
+  packsInvolved: string[];
+  complexity: 'low' | 'medium' | 'high';
+}
+
+export interface BooneResponse {
+  plan: ResponsePlan;
+  answer: string;
+  sources: ConceptNode[];
+  mode: 'text' | 'json' | 'graph';
+}
+
+export type AnswerMode = 'graph' | 'llm';
+
+export interface BooneSettings {
+  defaults?: {
+    answerMode?: AnswerMode;
+  };
+  llm?: {
+    localEndpoint?: string;
+    localType?: 'ollama' | 'llamacpp' | 'custom';
+    localModel?: string;
+    preferLocal?: boolean;
+  };
+  cloud?: {
+    openai?: { apiKey?: string; model?: string };
+    anthropic?: { apiKey?: string; model?: string };
+    gemini?: { apiKey?: string; model?: string };
+    enabled?: boolean;
+  };
+  output?: {
+    defaultMode?: 'text' | 'json';
+  };
+  registry?: {
+    url?: string;
+    catalogTtlMs?: number;
+    autoFetch?: boolean;
+  };
+  setup?: {
+    completedAt?: string;
+  };
+}
+
+export interface DoctorReport {
+  packsDir: string;
+  packsFound: number;
+  graphIndexValid: boolean;
+  graphNodeCount: number;
+  localLlmAvailable: boolean;
+  localLlmType?: string;
+  cloudProvidersConfigured: string[];
+  registryReachable: boolean;
+  catalogPackCount: number;
+  defaultAnswerMode: AnswerMode;
+  issues: string[];
+  suggestions: string[];
+}
+
+export interface CatalogPackSource {
+  type: 'github';
+  owner: string;
+  repo: string;
+  ref: string;
+}
+
+export interface CatalogPackEntry {
+  id: string;
+  name: string;
+  description?: string;
+  version?: string;
+  tags?: string[];
+  source: CatalogPackSource;
+}
+
+export interface OkfCatalog {
+  catalog_version: string;
+  repository: string;
+  packs: CatalogPackEntry[];
+}
