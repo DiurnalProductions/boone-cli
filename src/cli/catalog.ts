@@ -1,6 +1,11 @@
 import { checkbox, confirm } from '@inquirer/prompts';
 import type { CatalogPackEntry, PackInfo } from '../core/types.js';
-import { listCatalogPacks } from '../okf/registry.js';
+import {
+  clearCatalogContextCache,
+  getCatalogContext,
+  resetCatalogToDefault,
+  setLocalCatalogPath,
+} from '../okf/registry.js';
 import { loadPacks, installPack } from '../okf/loader.js';
 import { buildGraphIndex } from '../okf/graph.js';
 
@@ -8,23 +13,33 @@ export interface CatalogListItem extends CatalogPackEntry {
   installed: boolean;
 }
 
-export async function getCatalogWithStatus(force = false): Promise<CatalogListItem[]> {
-  const [catalog, installed] = await Promise.all([
-    listCatalogPacks(force),
-    loadPacks(),
-  ]);
+export async function getCatalogWithStatus(force = false): Promise<{
+  items: CatalogListItem[];
+  source: string;
+  kind: 'local' | 'remote';
+}> {
+  const ctx = await getCatalogContext(force);
+  const installed = await loadPacks();
   const installedIds = new Set(installed.map((p) => p.id));
 
-  return catalog.map((pack) => ({
-    ...pack,
-    installed: installedIds.has(pack.id),
-  }));
+  return {
+    source: ctx.label,
+    kind: ctx.kind,
+    items: ctx.catalog.packs.map((pack) => ({
+      ...pack,
+      installed: installedIds.has(pack.id),
+    })),
+  };
 }
 
-export function formatCatalogList(items: CatalogListItem[], json = false): string | object {
+export function formatCatalogList(
+  items: CatalogListItem[],
+  source: string,
+  json = false,
+): string | object {
   if (json) {
     return {
-      source: 'https://github.com/DiurnalProductions/OKFBase',
+      source,
       packs: items.map(({ installed, ...pack }) => ({ ...pack, installed })),
     };
   }
@@ -33,14 +48,17 @@ export function formatCatalogList(items: CatalogListItem[], json = false): strin
     return 'No packs in catalog.';
   }
 
-  const lines = ['OKFBase catalog\n'];
+  const lines = [`Catalog (${source})\n`];
   for (const pack of items) {
     const status = pack.installed ? '[installed]' : '[available]';
     const tags = pack.tags?.length ? `  tags: ${pack.tags.join(', ')}` : '';
+    const sourceLabel =
+      pack.source.type === 'local' ? `  source: local:${pack.source.path}` : undefined;
     lines.push(`${status} ${pack.id}`);
     lines.push(`         ${pack.name} v${pack.version ?? '?'}`);
     if (pack.description) lines.push(`         ${pack.description}`);
     if (tags) lines.push(tags);
+    if (sourceLabel) lines.push(sourceLabel);
     lines.push('');
   }
 
@@ -64,7 +82,7 @@ export async function promptPackSelection(
   }
 
   const selected = await checkbox({
-    message: 'Select packs to install from OKFBase',
+    message: 'Select packs to install from catalog',
     choices: available.map((pack) => ({
       name: `${pack.id} — ${pack.name}`,
       value: pack.id,
@@ -101,14 +119,18 @@ export async function installCatalogPacks(
 }
 
 export async function runCatalogList(options: { json?: boolean; refresh?: boolean }): Promise<void> {
-  const items = await getCatalogWithStatus(options.refresh);
+  if (options.refresh) {
+    clearCatalogContextCache();
+  }
+
+  const { items, source } = await getCatalogWithStatus(options.refresh);
 
   if (options.json) {
-    console.log(JSON.stringify(formatCatalogList(items, true), null, 2));
+    console.log(JSON.stringify(formatCatalogList(items, source, true), null, 2));
     return;
   }
 
-  console.log(formatCatalogList(items, false));
+  console.log(formatCatalogList(items, source, false));
 }
 
 export async function runCatalogInstall(options: {
@@ -116,7 +138,7 @@ export async function runCatalogInstall(options: {
   update?: boolean;
   yes?: boolean;
 }): Promise<void> {
-  const items = await getCatalogWithStatus();
+  const { items } = await getCatalogWithStatus();
 
   let packIds = options.packs ?? [];
 
@@ -136,7 +158,7 @@ export async function runCatalogInstall(options: {
 
   if (!options.yes && isInteractive()) {
     const proceed = await confirm({
-      message: `Install ${packIds.length} pack(s) from OKFBase?`,
+      message: `Install ${packIds.length} pack(s) from catalog?`,
       default: true,
     });
     if (!proceed) {
@@ -148,4 +170,29 @@ export async function runCatalogInstall(options: {
   console.log('');
   const installed = await installCatalogPacks(packIds, { update: options.update });
   console.log(`\nInstalled ${installed.length} of ${packIds.length} pack(s).`);
+}
+
+export async function runCatalogUse(
+  path: string | undefined,
+  options: { reset?: boolean; root?: string },
+): Promise<void> {
+  if (options.reset) {
+    clearCatalogContextCache();
+    const ctx = await resetCatalogToDefault();
+    console.log(`Using remote catalog: ${ctx.url}`);
+    console.log(`${ctx.catalog.packs.length} pack(s) available`);
+    return;
+  }
+
+  if (!path) {
+    console.error('Pass a path to catalog.json or an OKFBase repo directory.');
+    console.error('Reset to OKFBase remote: boone catalog use --reset');
+    process.exit(1);
+  }
+
+  clearCatalogContextCache();
+  const ctx = await setLocalCatalogPath(path, { root: options.root });
+  console.log(`Using local catalog: ${ctx.catalogPath}`);
+  console.log(`Pack root: ${ctx.catalogRoot}`);
+  console.log(`${ctx.catalog.packs.length} pack(s) available`);
 }

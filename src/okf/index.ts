@@ -10,5 +10,5 @@ export {
   loadGraphIndex,
 } from './graph.js';
 export { resolveConcept, scoreConceptRef, rankConcepts, extractContentSnippet, isApiIdentifier, normalizeRef } from './resolve.js';
-export { fetchCatalog, listCatalogPacks, resolveCatalogPack, matchCatalogPacks } from './registry.js';
+export { fetchCatalog, listCatalogPacks, resolveCatalogPack, matchCatalogPacks, getCatalogContext, clearCatalogContextCache, setLocalCatalogPath, resetCatalogToDefault, loadCatalogContext, DEFAULT_CATALOG_URL } from './registry.js';
 export { fetchPacksForQuery, ensurePackInstalled, suggestCatalogPacks } from './fetch.js';

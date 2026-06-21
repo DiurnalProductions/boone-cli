@@ -108,6 +108,8 @@ export interface BooneSettings {
   };
   registry?: {
     url?: string;
+    path?: string;
+    root?: string;
     catalogTtlMs?: number;
     autoFetch?: boolean;
   };
@@ -125,18 +127,25 @@ export interface DoctorReport {
   localLlmType?: string;
   cloudProvidersConfigured: string[];
   registryReachable: boolean;
+  catalogSource: string;
+  catalogKind: 'local' | 'remote';
   catalogPackCount: number;
   defaultAnswerMode: AnswerMode;
   issues: string[];
   suggestions: string[];
 }
 
-export interface CatalogPackSource {
-  type: 'github';
-  owner: string;
-  repo: string;
-  ref: string;
-}
+export type CatalogPackSource =
+  | {
+      type: 'github';
+      owner: string;
+      repo: string;
+      ref: string;
+    }
+  | {
+      type: 'local';
+      path: string;
+    };
 
 export interface CatalogPackEntry {
   id: string;

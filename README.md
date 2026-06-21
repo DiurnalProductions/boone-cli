@@ -292,14 +292,53 @@ boone setup
 
 #### `boone catalog`
 
-List all packs in the OKFBase registry. Shows `[installed]` or `[available]` status.
+List packs from the **configured catalog** (remote OKFBase by default, or a local `catalog.json`).
 
 ```bash
 boone catalog
 boone catalog list              # same as above
-boone catalog list --refresh    # bypass cache, fetch latest from GitHub
+boone catalog list --refresh    # bypass remote cache / re-read local file
 boone catalog list --json
 ```
+
+#### `boone catalog use [path]`
+
+Point Boone at a local catalog for private packs, forks, or offline development.
+
+```bash
+# Use a local OKFBase checkout (directory must contain catalog.json)
+boone catalog use ~/dev/OKFBase
+boone catalog use ./OKFBase/catalog.json
+
+# Optional: separate root for resolving relative pack paths in the catalog
+boone catalog use ~/dev/OKFBase --root ~/dev
+
+# Reset to the default remote OKFBase catalog
+boone catalog use --reset
+```
+
+You can also set this in `~/.boone/settings.json`:
+
+```json
+{
+  "registry": {
+    "path": "/Users/you/dev/OKFBase/catalog.json",
+    "root": "/Users/you/dev"
+  }
+}
+```
+
+Local catalog entries can reference pack directories on disk:
+
+```json
+{
+  "id": "my-private-okf",
+  "name": "My Private Pack",
+  "source": { "type": "local", "path": "../my-private-okf" }
+}
+```
+
+Paths in `"local"` sources are relative to `registry.root` (if set) or the directory containing `catalog.json`.
 
 #### `boone list`
 
@@ -619,8 +658,10 @@ Boone also accepts `BOONE_OPENAI_API_KEY`, `BOONE_ANTHROPIC_API_KEY`, and `BOONE
 
 | Key | Description |
 |-----|-------------|
-| `registry.url` | URL to `catalog.json` (default: OKFBase on GitHub) |
-| `registry.catalogTtlMs` | How long to cache the catalog (default: 1 hour) |
+| `registry.url` | Remote URL to `catalog.json` (default: OKFBase on GitHub) |
+| `registry.path` | Local path to `catalog.json` or an OKFBase repo directory (overrides remote) |
+| `registry.root` | Optional root for resolving relative `local` pack paths in the catalog |
+| `registry.catalogTtlMs` | How long to cache remote catalogs (default: 1 hour; local catalogs are always re-read) |
 | `registry.autoFetch` | Auto-fetch packs at runtime when queries find no results |
 
 ---
@@ -811,9 +852,16 @@ boone llm select
 boone llm status
 ```
 
-### OKFBase catalog unreachable
+### Catalog unavailable
 
-Check network access, or verify `registry.url` in `~/.boone/settings.json`. Cached catalog is used as fallback if a previous fetch succeeded.
+For remote catalogs, check network access or verify `registry.url` in `~/.boone/settings.json`. Cached catalog is used as fallback if a previous fetch succeeded.
+
+For local development or private packs, point Boone at a local OKFBase checkout:
+
+```bash
+boone catalog use ~/dev/OKFBase
+boone catalog list
+```
 
 ### No path found between concepts
 

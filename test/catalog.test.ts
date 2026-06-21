@@ -34,6 +34,7 @@ describe('catalog registry', () => {
   it('formats catalog list with installed status', () => {
     const text = formatCatalogList(
       SAMPLE_CATALOG.packs.map((p) => ({ ...p, installed: p.id === 'css-okf' })),
+      'https://example.com/catalog.json',
       false,
     );
     expect(text).toContain('[installed] css-okf');
