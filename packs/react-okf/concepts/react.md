@@ -1,21 +1,18 @@
 ---
-id: react
+type: Concept
 title: React
-pack: react-okf
+description: A JavaScript library for building user interfaces with components.
+tags: [react, ui]
+timestamp: 2026-07-06T00:00:00Z
 prerequisites:
-  - javascript-okf/functions
-  - javascript-okf/closures
-tags:
-  - react
-  - ui
+  - javascript-okf:concepts/functions
+  - javascript-okf:concepts/closures
 related:
-  - hooks
-cross_pack:
-  - javascript-okf/closures
+  - concepts/hooks
 ---
 
 # React
 
-React is a JavaScript library for building user interfaces using components. Components are functions that return JSX and manage state via hooks.
+React is a JavaScript library for building user interfaces using components. Components are functions that return JSX and manage state via [hooks](/concepts/hooks.md).
 
 React builds on JavaScript closures for state encapsulation in functional components.

@@ -1,4 +1,6 @@
-export { loadPacks, parseConcepts, parseConceptFile, matchConcepts, installPack, installPackFromPath, finalizePackInstall } from './loader.js';
+export { loadPacks, parseConcepts, parseConceptFile, parseConceptSource, matchConcepts, installPack, installPackFromPath, finalizePackInstall, checkPackConformance, readBundleManifest } from './loader.js';
+export { extractConceptLinks, resolveLinkTarget, conceptIdFromPath, isReservedFile } from './links.js';
+export { addConceptToPack, writeConcept, upsertIndexEntry, appendLogEntry, renderConceptDocument } from './author.js';
 export {
   buildGraphIndex,
   getGraphIndex,

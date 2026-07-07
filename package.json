@@ -4,7 +4,8 @@
   "description": "Terminal-native cognitive assistant for OKF knowledge systems",
   "type": "module",
   "bin": {
-    "boone": "./dist/cli/index.js"
+    "boone": "./dist/cli/index.js",
+    "boone-mcp": "./dist/mcp/index.js"
   },
   "main": "./dist/cli/index.js",
   "scripts": {
@@ -24,11 +25,13 @@
   "license": "MIT-NON-AI",
   "dependencies": {
     "@inquirer/prompts": "^8.5.2",
+    "@modelcontextprotocol/sdk": "^1.29.0",
     "commander": "^13.1.0",
     "glob": "^11.0.1",
     "gray-matter": "^4.0.3",
     "tar": "^7.5.16",
-    "yaml": "^2.7.0"
+    "yaml": "^2.7.0",
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "@types/node": "^22.13.10",

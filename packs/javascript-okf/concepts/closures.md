@@ -1,22 +1,19 @@
 ---
-id: closures
+type: Concept
 title: Closures
-pack: javascript-okf
+description: Functions that retain access to their lexical scope after the outer function returns.
+tags: [js, advanced]
+timestamp: 2026-07-06T00:00:00Z
 prerequisites:
-  - functions
-  - scope
+  - concepts/functions
+  - concepts/scope
 related:
-  - hooks
-tags:
-  - js
-  - advanced
-cross_pack:
-  - react-okf/hooks
+  - react-okf:concepts/hooks
 ---
 
 # Closures
 
-A **closure** is a function that retains access to variables from its lexical scope even after the outer function has returned.
+A **closure** is a function that retains access to variables from its lexical scope even after the outer function has returned. Closures build directly on [functions](/concepts/functions.md) and [scope](/concepts/scope.md).
 
 ```js
 function makeCounter() {

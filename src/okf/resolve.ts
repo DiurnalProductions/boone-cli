@@ -112,13 +112,14 @@ export function scoreConceptRef(ref: string, node: ConceptNode): number {
 
   const title = node.title.toLowerCase();
   const id = node.id.toLowerCase();
-  const conceptId = (id.split(':')[1] ?? id).toLowerCase();
+  const fullConceptId = node.conceptId.toLowerCase();
+  const conceptId = fullConceptId.split('/').pop() ?? fullConceptId;
   const tags = node.tags.map((t) => t.toLowerCase());
 
   let score = 0;
 
-  if (id === q || id.endsWith(`:${q}`)) score += 200;
-  if (title === q || conceptId === q) score += 200;
+  if (id === q || fullConceptId === q || conceptId === q) score += 200;
+  if (title === q) score += 200;
 
   score += stemAffinity(q, title);
   score += stemAffinity(q, conceptId);
@@ -177,12 +178,13 @@ export function resolveConcept(
   const best = ranked[0];
   const second = ranked[1];
   const q = normalizeRef(ref);
-  const conceptId = (best.node.id.split(':')[1] ?? '').toLowerCase();
+  const fullConceptId = best.node.conceptId.toLowerCase();
+  const conceptBase = fullConceptId.split('/').pop() ?? fullConceptId;
   const exactMatch =
     best.node.title.toLowerCase() === q ||
-    conceptId === q ||
-    best.node.id.toLowerCase() === q ||
-    best.node.id.toLowerCase().endsWith(`:${q}`);
+    fullConceptId === q ||
+    conceptBase === q ||
+    best.node.id.toLowerCase() === q;
 
   const clearWinner =
     best.score >= 150 ||

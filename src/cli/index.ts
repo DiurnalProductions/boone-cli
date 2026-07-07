@@ -441,6 +441,84 @@ program
       console.log('\nSuggestions:');
       for (const s of report.suggestions) console.log(`  → ${s}`);
     }
+
+    if (report.conformanceIssues.length > 0) {
+      console.log('\nOKF conformance:');
+      for (const c of report.conformanceIssues.slice(0, 10)) {
+        console.log(`  ✗ [${c.packId}] ${c.filePath} — ${c.message} (${c.rule})`);
+      }
+      if (report.conformanceIssues.length > 10) {
+        console.log(`  ... and ${report.conformanceIssues.length - 10} more`);
+      }
+    }
+  });
+
+const connect = program
+  .command('connect')
+  .description('Connect Boone to a cloud AI provider (Anthropic/Claude, OpenAI, Gemini)')
+  .option('--provider <id>', 'anthropic | openai | gemini (skips the picker)')
+  .option('--key <api-key>', 'API key to store in ~/.boone/settings.json')
+  .option('--env-only', 'Use the provider environment variable; store no key on disk')
+  .option('--model <model>', 'Default model for this provider')
+  .option('--no-test', 'Skip the connection test')
+  .action(async (opts: { provider?: string; key?: string; envOnly?: boolean; model?: string; test?: boolean }) => {
+    const { runConnect } = await import('./connect.js');
+    try {
+      await runConnect({ ...opts, noTest: opts.test === false });
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exit(1);
+    }
+  });
+
+connect
+  .command('status')
+  .description('Show configured cloud AI providers')
+  .option('--json', 'Output as JSON')
+  .action(async (opts: { json?: boolean }) => {
+    const { runConnectStatus } = await import('./connect.js');
+    await runConnectStatus(opts);
+  });
+
+connect
+  .command('disable')
+  .description('Disable cloud providers (keys are kept)')
+  .action(async () => {
+    const { runConnectDisable } = await import('./connect.js');
+    await runConnectDisable();
+  });
+
+program
+  .command('mcp')
+  .description('Run the Boone MCP server on stdio (for Claude Desktop, Claude Code, and other MCP clients)')
+  .action(async () => {
+    const { runMcpServer } = await import('../mcp/index.js');
+    await runMcpServer();
+  });
+
+program
+  .command('add')
+  .description('Author a new concept into a pack (writes the concept, updates index.md and log.md, recompiles the graph)')
+  .option('-p, --pack <pack-id>', 'Target installed pack')
+  .option('--dir <path>', 'Target a bundle directory on disk instead of an installed pack')
+  .option('--path <concept-path>', 'Concept path within the bundle (e.g. concepts/my_topic)')
+  .option('--type <type>', 'OKF concept type (required field per spec)')
+  .option('--title <title>', 'Concept title')
+  .option('--description <text>', 'One-line description')
+  .option('--resource <uri>', 'Canonical resource URI')
+  .option('--tags <list>', 'Comma-separated tags')
+  .option('--prereqs <list>', 'Comma-separated prerequisite concept refs')
+  .option('--related <list>', 'Comma-separated related concept refs')
+  .option('--body <markdown>', 'Markdown body (skips editor prompt)')
+  .option('-y, --yes', 'Overwrite existing files without confirmation')
+  .action(async (opts) => {
+    const { runAdd } = await import('./add.js');
+    try {
+      await runAdd(opts);
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exit(1);
+    }
   });
 
 program.parse();

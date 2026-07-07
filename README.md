@@ -20,6 +20,9 @@ Think of it as `git` for knowledge, `ripgrep` for concepts, and a terminal agent
   - [Cross-pack bridging](#cross-pack-bridging)
   - [Local LLM](#local-llm)
   - [Diagnostics](#diagnostics)
+- [Connecting to Claude and other AIs](#connecting-to-claude-and-other-ais)
+  - [Cloud providers (`boone connect`)](#cloud-providers-boone-connect)
+  - [MCP server (`boone mcp`)](#mcp-server-boone-mcp)
 - [Configuration](#configuration)
 - [OKF pack format](#okf-pack-format)
 - [How routing works](#how-routing-works)
@@ -247,14 +250,14 @@ Hooks [react-okf]
 
 ### Cross-pack references in pack files
 
-Inside OKF markdown frontmatter, link concepts across packs using `pack-id/concept-id`:
+Inside OKF markdown frontmatter, link concepts across packs using `pack-id:concept-path`:
 
 ```yaml
-cross_pack:
-  - react-okf/hooks
-  - javascript-okf/closures
 prerequisites:
-  - javascript-okf/functions
+  - concepts/functions                  # same bundle
+  - javascript-okf:concepts/functions   # cross-bundle
+related:
+  - react-okf:concepts/hooks
 ```
 
 Boone resolves these into graph edges automatically when the target pack is installed.
@@ -377,6 +380,31 @@ Equivalent catalog subcommand:
 boone catalog install
 boone catalog install css-okf html-okf -y
 ```
+
+#### `boone add`
+
+Author a new concept into a pack on the fly. Prompts for everything the OKF spec needs (type, title, description, tags, prerequisites, related concepts, body), then writes the concept file, updates the directory `index.md`, appends a `log.md` entry, and recompiles the graph index.
+
+```bash
+# Fully interactive: pick a pack, answer prompts, write body in $EDITOR
+boone add
+
+# Target a pack and prefill fields
+boone add --pack javascript-okf --title "Event Loop" \
+  --type Concept \
+  --description "How JavaScript schedules tasks and microtasks" \
+  --tags js,runtime --prereqs functions,closures
+
+# Non-interactive (scriptable)
+boone add --pack javascript-okf --path concepts/event_loop \
+  --title "Event Loop" --type Concept --tags js \
+  --body "# Event Loop\n\nThe event loop drains the task queue." -y
+
+# Author into a bundle directory that is not installed (e.g. a pack repo checkout)
+boone add --dir ~/dev/javascript-okf --title "Event Loop"
+```
+
+Prerequisite and related references are fuzzy-resolved against the installed graph — `--prereqs closures` becomes `concepts/closures` (or `javascript-okf:concepts/closures` for cross-pack hits). The written frontmatter is OKF v0.1-conformant, and `index.md`/`log.md` maintenance follows spec §6/§7.
 
 ---
 
@@ -590,6 +618,99 @@ boone doctor --json
 
 ---
 
+## Connecting to Claude and other AIs
+
+Boone connects to AI in both directions:
+
+- **Outbound** — Boone calls cloud models (Claude, GPT, Gemini) to answer `query`/`explain` with `--llm --cloud`, and local models (Ollama, llama.cpp) for fully offline reasoning.
+- **Inbound** — AI clients (Claude Desktop, Claude Code, and any other MCP client) call **into** Boone's knowledge graph through the built-in MCP server. The server builds from source and runs locally over stdio — nothing is hosted.
+
+### Cloud providers (`boone connect`)
+
+```bash
+# Interactive: pick provider, key source, and model; tests the connection
+boone connect
+
+# Non-interactive
+boone connect --provider anthropic --model claude-sonnet-5 --env-only
+boone connect --provider openai --key sk-... --model gpt-4o-mini
+
+# Inspect / disable
+boone connect status
+boone connect status --json
+boone connect disable
+```
+
+Keys can be stored in `~/.boone/settings.json` or left in environment variables (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` — or `BOONE_`-prefixed variants) with `--env-only`, in which case nothing is written to disk. `boone connect` enables `cloud.enabled` automatically; `doctor` shows which providers are configured.
+
+Once connected:
+
+```bash
+boone query "How do React hooks rely on closures?" --llm --cloud
+```
+
+### MCP server (`boone mcp`)
+
+The MCP server exposes Boone's installed knowledge packs to any MCP client over **stdio**. It is part of this repo — `npm run build` produces it, clients spawn it as a local subprocess, and it never opens a network port.
+
+```bash
+# Run manually (waits on stdio; normally your MCP client launches this)
+boone mcp
+# or the dedicated bin after npm link:
+boone-mcp
+```
+
+**Tools exposed:**
+
+| Tool | What it does |
+|------|--------------|
+| `boone_list_packs` | List installed packs with concept counts |
+| `boone_search` | Search concepts by term/question, optionally scoped to a pack |
+| `boone_get_concept` | Full concept content + prerequisite chain + graph neighbors |
+| `boone_learning_path` | Path through the graph connecting 2+ concepts, across packs |
+| `boone_add_concept` | Author a new OKF-conformant concept into a pack (writes the file, updates `index.md`/`log.md`, recompiles the graph) |
+
+**Claude Desktop** (`claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "boone": {
+      "command": "boone-mcp"
+    }
+  }
+}
+```
+
+If `boone-mcp` is not on Claude's PATH (npm link puts it there), point at the build directly:
+
+```json
+{
+  "mcpServers": {
+    "boone": {
+      "command": "node",
+      "args": ["/absolute/path/to/Boone-cli/dist/mcp/index.js"]
+    }
+  }
+}
+```
+
+**Claude Code:**
+
+```bash
+claude mcp add boone -- boone-mcp
+```
+
+**Any other MCP client:** configure a stdio server with command `boone-mcp` (or `node dist/mcp/index.js`). Test interactively with the MCP Inspector:
+
+```bash
+npx @modelcontextprotocol/inspector boone-mcp
+```
+
+The server reads the same `~/.boone` knowledge base as the CLI, so anything you install or `boone add` is immediately visible to connected AIs — and concepts an AI writes via `boone_add_concept` show up in your terminal queries.
+
+---
+
 ## Configuration
 
 All settings live in `~/.boone/settings.json`, created automatically on first run.
@@ -668,55 +789,79 @@ Boone also accepts `BOONE_OPENAI_API_KEY`, `BOONE_ANTHROPIC_API_KEY`, and `BOONE
 
 ## OKF pack format
 
-Packs are directories installed to `~/.boone/packs/<pack-id>/`.
+Packs are [OKF v0.1](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md) bundles — directory trees of markdown files — installed to `~/.boone/packs/<pack-id>/`.
 
-### Manifest
+The rules that matter (see the spec for the full picture):
 
-One of: `okf.yaml`, `okf.json`, `manifest.yaml`, or `pack.json`
+- **Concept IDs are file paths.** `concepts/closures.md` has concept ID `concepts/closures`. There is no `id` frontmatter field.
+- **`type` is the only required frontmatter field.** `title`, `description`, `resource`, `tags`, and `timestamp` are recommended.
+- **Relationships are markdown links in the body** (spec §5). Boone also understands the `prerequisites`/`related` extension keys as typed edges.
+- **`index.md` and `log.md` are reserved** and never loaded as concepts. Consumption is permissive: unknown types, extra keys, and broken links are all tolerated (spec §9).
 
-```json
-{
-  "id": "javascript-okf",
-  "name": "JavaScript Knowledge Pack",
-  "version": "0.1",
-  "description": "OKF knowledge base for modern JavaScript"
-}
+### Manifest (bundle-root `index.md`)
+
+Pack metadata lives in the frontmatter of the bundle root `index.md` — the only index file permitted to carry frontmatter (spec §11):
+
+```markdown
+---
+okf_version: "0.1"
+id: javascript-okf
+name: JavaScript Knowledge Pack
+version: "0.1"
+description: OKF knowledge base for modern JavaScript
+tags: [javascript, js]
+---
+
+# JavaScript Knowledge Pack
+
+# Concepts
+
+* [Functions](concepts/functions.md) - Reusable, first-class blocks of code
+* [Closures](concepts/closures.md) - Functions that retain their lexical scope
 ```
 
 ### Concept files
 
 Markdown with YAML frontmatter, typically under `concepts/`:
 
-```yaml
+```markdown
 ---
-id: closures
+type: Concept
 title: Closures
-pack: javascript-okf
+description: Functions that retain access to their lexical scope after the outer function returns.
+tags: [js, advanced]
+timestamp: 2026-07-06T00:00:00Z
 prerequisites:
-  - functions
-  - scope
+  - concepts/functions
+  - concepts/scope
 related:
-  - callbacks
-cross_pack:
-  - react-okf/hooks
-tags:
-  - js
-  - advanced
+  - react-okf:concepts/hooks
 ---
 
 # Closures
 
 A **closure** is a function that retains access to variables from its
-lexical scope even after the outer function has returned.
+lexical scope even after the outer function has returned. Closures build
+on [functions](/concepts/functions.md) and [scope](/concepts/scope.md).
 ```
+
+The body links (`/concepts/functions.md`) are the spec-native relationship mechanism — Boone indexes them as `link` edges. The `prerequisites`/`related` keys are producer extensions layered on top for typed learning-path edges.
 
 ### Reference syntax in frontmatter
 
-| Field | Same-pack reference | Cross-pack reference |
-|-------|--------------------|-----------------------|
-| `prerequisites` | `functions` | `javascript-okf/functions` |
-| `related` | `scope` | — |
-| `cross_pack` | — | `react-okf/hooks` |
+| Field | Same-bundle reference | Cross-bundle reference |
+|-------|----------------------|------------------------|
+| `prerequisites` | `concepts/functions` | `javascript-okf:concepts/functions` |
+| `related` | `concepts/scope` | `react-okf:concepts/hooks` |
+
+### Reserved files
+
+| File | Purpose |
+|------|---------|
+| `index.md` | Directory listing (spec §6). No frontmatter except at the bundle root |
+| `log.md` | Chronological update history, newest first (spec §7) |
+
+`boone doctor` reports OKF conformance issues (missing frontmatter, empty `type`, misplaced index frontmatter) for every installed pack.
 
 ---
 

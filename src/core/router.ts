@@ -2,6 +2,7 @@ import type {
   BooneResponse,
   BooneSettings,
   ConceptNode,
+  ConformanceIssue,
   DoctorReport,
   GraphIndex,
   ResponsePlan,
@@ -43,8 +44,13 @@ function stripLeadingHeading(content: string): string {
 
 function isExactConceptMatch(query: string, node: ConceptNode): boolean {
   const q = normalizeRef(query);
-  const conceptId = (node.id.split(':')[1] ?? node.id).toLowerCase();
-  return node.title.toLowerCase() === q || conceptId === q || node.id.toLowerCase().endsWith(`:${q}`);
+  const conceptId = node.conceptId.toLowerCase();
+  return (
+    node.title.toLowerCase() === q ||
+    conceptId === q ||
+    conceptId.split('/').pop() === q ||
+    node.id.toLowerCase() === q
+  );
 }
 
 function graphOnlyAnswer(query: string, nodes: ConceptNode[], index: GraphIndex): string {
@@ -285,6 +291,16 @@ export async function runDoctor(): Promise<DoctorReport> {
   if (settings.cloud?.anthropic?.apiKey || process.env.ANTHROPIC_API_KEY) cloudConfigured.push('anthropic');
   if (settings.cloud?.gemini?.apiKey || process.env.GEMINI_API_KEY) cloudConfigured.push('gemini');
 
+  const { checkPackConformance } = await import('../okf/loader.js');
+  const conformanceIssues: ConformanceIssue[] = [];
+  for (const pack of packs) {
+    conformanceIssues.push(...(await checkPackConformance(pack.path, pack.id)));
+  }
+  if (conformanceIssues.length > 0) {
+    issues.push(`${conformanceIssues.length} OKF v0.1 conformance issue(s) in installed packs`);
+    suggestions.push('See conformanceIssues in: boone doctor --json');
+  }
+
   const registryReachable = await checkRegistryReachable();
   let catalogPackCount = 0;
   let catalogSource = 'unknown';
@@ -316,6 +332,7 @@ export async function runDoctor(): Promise<DoctorReport> {
     catalogKind,
     catalogPackCount,
     defaultAnswerMode: getDefaultAnswerMode(settings),
+    conformanceIssues,
     issues,
     suggestions,
   };

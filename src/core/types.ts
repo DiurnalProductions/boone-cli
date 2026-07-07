@@ -4,40 +4,49 @@ export interface Message {
 }
 
 export interface ConceptFrontmatter {
-  id?: string;
+  type?: string;
   title?: string;
-  pack?: string;
+  description?: string;
+  resource?: string;
+  tags?: string[];
+  timestamp?: string;
   prerequisites?: string[];
   related?: string[];
-  cross_pack?: string[];
-  tags?: string[];
   [key: string]: unknown;
 }
 
 export interface ConceptNode {
   id: string;
+  conceptId: string;
+  type: string;
   title: string;
+  description?: string;
+  resource?: string;
+  timestamp?: string;
   pack: string;
   packId: string;
   filePath: string;
   content: string;
   prerequisites: string[];
   related: string[];
-  crossPack: string[];
+  links: string[];
   tags: string[];
+  extra?: Record<string, unknown>;
 }
 
-export interface PackManifest {
-  id: string;
-  name: string;
+export interface BundleManifest {
+  okf_version?: string;
+  id?: string;
+  name?: string;
   version?: string;
   description?: string;
-  concepts?: string[];
+  tags?: string[];
 }
 
 export interface PackInfo {
   id: string;
   name: string;
+  okfVersion?: string;
   version?: string;
   description?: string;
   path: string;
@@ -47,7 +56,7 @@ export interface PackInfo {
 export interface GraphEdge {
   from: string;
   to: string;
-  type: 'prerequisite' | 'related' | 'cross_pack';
+  type: 'prerequisite' | 'related' | 'link' | 'cross_pack';
   inferred?: boolean;
   reason?: string;
 }
@@ -65,6 +74,13 @@ export interface GraphQueryResult {
   nodes: ConceptNode[];
   edges: GraphEdge[];
   paths?: string[][];
+}
+
+export interface ConformanceIssue {
+  packId: string;
+  filePath: string;
+  rule: string;
+  message: string;
 }
 
 export type RouteStrategy = 'graph' | 'local_llm' | 'cloud_llm';
@@ -131,6 +147,7 @@ export interface DoctorReport {
   catalogKind: 'local' | 'remote';
   catalogPackCount: number;
   defaultAnswerMode: AnswerMode;
+  conformanceIssues: ConformanceIssue[];
   issues: string[];
   suggestions: string[];
 }

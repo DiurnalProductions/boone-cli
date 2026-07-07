@@ -1,32 +1,20 @@
 import { describe, it, expect } from 'vitest';
 import { filterNodesByPack } from '../src/graph/traversal.js';
-import type { ConceptNode } from '../src/core/types.js';
+import { makeNode } from './helpers.js';
 
-const nodes: ConceptNode[] = [
-  {
-    id: 'javascript-okf:closures',
+const nodes = [
+  makeNode({
+    id: 'javascript-okf:concepts/closures',
     title: 'Closures',
-    pack: 'javascript-okf',
-    packId: 'javascript-okf',
-    filePath: '',
     content: 'closure content',
-    prerequisites: [],
-    related: [],
-    crossPack: [],
     tags: ['js'],
-  },
-  {
-    id: 'react-okf:hooks',
+  }),
+  makeNode({
+    id: 'react-okf:concepts/hooks',
     title: 'Hooks',
-    pack: 'react-okf',
-    packId: 'react-okf',
-    filePath: '',
     content: 'hooks content',
-    prerequisites: [],
-    related: [],
-    crossPack: [],
     tags: ['react'],
-  },
+  }),
 ];
 
 describe('filterNodesByPack', () => {

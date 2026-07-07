@@ -12,13 +12,19 @@ import { loadPacks, parseConcepts, packNeedsRebuild, matchConcepts } from './loa
 import { getAllEdges } from '../graph/edges.js';
 import { resolveConcept } from './resolve.js';
 
-const INDEX_VERSION = 1;
+const INDEX_VERSION = 2;
 
 function buildEdges(nodes: ConceptNode[]): GraphEdge[] {
   const edges: GraphEdge[] = [];
   const nodeIds = new Set(nodes.map((n) => n.id));
 
   for (const node of nodes) {
+    for (const link of node.links) {
+      const target = nodeIds.has(link) ? link : findFuzzyNode(link, nodes);
+      if (target && target !== node.id) {
+        edges.push({ from: node.id, to: target, type: 'link' });
+      }
+    }
     for (const prereq of node.prerequisites) {
       const target = nodeIds.has(prereq) ? prereq : findFuzzyNode(prereq, nodes);
       if (target) {
@@ -31,21 +37,20 @@ function buildEdges(nodes: ConceptNode[]): GraphEdge[] {
         edges.push({ from: node.id, to: target, type: 'related' });
       }
     }
-    for (const cross of node.crossPack) {
-      const target = nodeIds.has(cross) ? cross : findFuzzyNode(cross, nodes);
-      if (target) {
-        edges.push({ from: node.id, to: target, type: 'cross_pack' });
-      }
-    }
   }
 
   return dedupeEdges(edges);
 }
 
 function findFuzzyNode(ref: string, nodes: ConceptNode[]): string | null {
-  const conceptPart = ref.includes(':') ? ref.split(':')[1] : ref;
+  const conceptPart = ref.includes(':') ? ref.split(':').slice(1).join(':') : ref;
+  const base = conceptPart.split('/').pop() ?? conceptPart;
   const match = nodes.find(
-    (n) => n.id === ref || n.id.endsWith(`:${conceptPart}`) || n.title.toLowerCase() === conceptPart.toLowerCase(),
+    (n) =>
+      n.id === ref ||
+      n.conceptId === conceptPart ||
+      n.conceptId.split('/').pop() === base ||
+      n.title.toLowerCase() === base.toLowerCase(),
   );
   return match?.id ?? null;
 }
@@ -173,9 +178,11 @@ export function getNode(
   if (options.exact) {
     const lower = ref.toLowerCase();
     for (const node of Object.values(index.nodes)) {
+      const conceptId = node.conceptId.toLowerCase();
       if (
         node.id.toLowerCase() === lower ||
-        node.id.toLowerCase().endsWith(`:${lower}`) ||
+        conceptId === lower ||
+        conceptId.split('/').pop() === lower ||
         node.title.toLowerCase() === lower
       ) {
         return node;
@@ -209,6 +216,7 @@ export function resolveConceptRef(
 export function getPrerequisiteChain(index: GraphIndex, nodeId: string): ConceptNode[] {
   const chain: ConceptNode[] = [];
   const visited = new Set<string>();
+  const emitted = new Set<string>();
   const prereqEdges = getAllEdges(index).filter((e) => e.type === 'prerequisite');
 
   function walk(id: string): void {
@@ -219,7 +227,10 @@ export function getPrerequisiteChain(index: GraphIndex, nodeId: string): Concept
     for (const prereq of prereqs) {
       walk(prereq);
       const node = index.nodes[prereq];
-      if (node) chain.push(node);
+      if (node && !emitted.has(prereq)) {
+        emitted.add(prereq);
+        chain.push(node);
+      }
     }
   }
 

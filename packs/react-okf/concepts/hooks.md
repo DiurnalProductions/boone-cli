@@ -1,22 +1,19 @@
 ---
-id: hooks
+type: Concept
 title: Hooks
-pack: react-okf
+description: Functions that let functional components use state and lifecycle features.
+tags: [react, state]
+timestamp: 2026-07-06T00:00:00Z
 prerequisites:
-  - react
-  - javascript-okf/closures
+  - concepts/react
+  - javascript-okf:concepts/closures
 related:
-  - react
-tags:
-  - react
-  - state
-cross_pack:
-  - javascript-okf/closures
+  - concepts/react
 ---
 
 # Hooks
 
-Hooks let functional components use state and lifecycle features. `useState` and `useEffect` rely on closures to preserve state between renders.
+Hooks let functional components use state and lifecycle features. `useState` and `useEffect` rely on closures to preserve state between renders. See [React](/concepts/react.md) for the component model.
 
 ```js
 function Counter() {

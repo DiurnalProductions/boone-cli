@@ -19,7 +19,7 @@ export class AnthropicProvider extends BaseLLMProvider {
     const apiKey = getCloudApiKey(this.settings, 'anthropic');
     if (!apiKey) throw new Error('Anthropic API key not configured');
 
-    const model = this.settings.cloud?.anthropic?.model ?? 'claude-3-5-haiku-latest';
+    const model = this.settings.cloud?.anthropic?.model ?? 'claude-haiku-4-5-20251001';
     const system = messages.find((m) => m.role === 'system')?.content;
     const chatMessages = messages
       .filter((m) => m.role !== 'system')

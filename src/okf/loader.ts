@@ -1,19 +1,33 @@
 import { readFile, readdir, stat } from 'node:fs/promises';
-import { join, basename } from 'node:path';
+import { join, basename, relative, posix } from 'node:path';
 import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import matter from 'gray-matter';
 import { glob } from 'glob';
 import type {
+  BundleManifest,
   ConceptFrontmatter,
   ConceptNode,
+  ConformanceIssue,
   PackInfo,
-  PackManifest,
 } from '../core/types.js';
 import { PACKS_DIR } from '../storage/paths.js';
 import { ensureBooneHome } from '../storage/settings.js';
 import { getPackHash, setPackHash } from '../storage/cache.js';
 import { scoreConceptRef, normalizeRef } from './resolve.js';
+import { conceptIdFromPath, extractConceptLinks, isReservedFile } from './links.js';
+
+const SKIPPED_ROOT_FILES = new Set(['readme.md', 'contributing.md', 'license.md']);
+const KNOWN_FRONTMATTER_KEYS = new Set([
+  'type',
+  'title',
+  'description',
+  'resource',
+  'tags',
+  'timestamp',
+  'prerequisites',
+  'related',
+]);
 
 function slugify(value: string): string {
   return value
@@ -22,54 +36,88 @@ function slugify(value: string): string {
     .replace(/^-|-$/g, '');
 }
 
-function resolveRef(ref: string, packId: string): string {
-  if (ref.includes('/')) {
-    const [pack, concept] = ref.split('/');
-    return `${pack}:${concept}`;
+export function resolveRef(ref: string, packId: string): string {
+  const trimmed = ref.trim();
+  if (trimmed.includes(':')) {
+    return trimmed;
   }
-  return `${packId}:${ref}`;
+  return `${packId}:${conceptIdFromPath(trimmed.replace(/^\//, ''))}`;
+}
+
+function titleFromFilename(conceptId: string): string {
+  const base = posix.basename(conceptId);
+  return base
+    .split(/[-_]/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+}
+
+export function parseConceptSource(
+  raw: string,
+  conceptId: string,
+  packId: string,
+  filePath: string,
+): ConceptNode {
+  const { data, content } = matter(raw);
+  const fm = data as ConceptFrontmatter;
+
+  const extra: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(fm)) {
+    if (!KNOWN_FRONTMATTER_KEYS.has(key)) {
+      extra[key] = value;
+    }
+  }
+
+  const body = content.trim();
+  const title = fm.title ? String(fm.title) : titleFromFilename(conceptId);
+
+  return {
+    id: `${packId}:${conceptId}`,
+    conceptId,
+    type: fm.type ? String(fm.type) : 'Concept',
+    title,
+    description: fm.description ? String(fm.description) : undefined,
+    resource: fm.resource ? String(fm.resource) : undefined,
+    timestamp: fm.timestamp !== undefined ? String(fm.timestamp) : undefined,
+    pack: packId,
+    packId,
+    filePath,
+    content: body,
+    prerequisites: (fm.prerequisites ?? []).map((r) => resolveRef(String(r), packId)),
+    related: (fm.related ?? []).map((r) => resolveRef(String(r), packId)),
+    links: extractConceptLinks(body, conceptId).map((c) => `${packId}:${c}`),
+    tags: (fm.tags ?? []).map(String),
+    extra: Object.keys(extra).length > 0 ? extra : undefined,
+  };
 }
 
 export async function parseConceptFile(
   filePath: string,
   packId: string,
+  packRoot: string,
 ): Promise<ConceptNode | null> {
+  const relPath = relative(packRoot, filePath).replace(/\\/g, '/');
+  if (isReservedFile(relPath)) return null;
+  if (!relPath.includes('/') && SKIPPED_ROOT_FILES.has(relPath.toLowerCase())) return null;
+
   const raw = await readFile(filePath, 'utf-8');
-  const { data, content } = matter(raw);
-  const fm = data as ConceptFrontmatter;
-
-  const fileBase = basename(filePath, '.md');
-  const id = fm.id ?? fileBase;
-  const title = fm.title ?? id;
-
-  return {
-    id: `${packId}:${id}`,
-    title,
-    pack: fm.pack ?? packId,
-    packId,
-    filePath,
-    content: content.trim(),
-    prerequisites: (fm.prerequisites ?? []).map((r) => resolveRef(String(r), packId)),
-    related: (fm.related ?? []).map((r) => resolveRef(String(r), packId)),
-    crossPack: (fm.cross_pack ?? []).map((r) => resolveRef(String(r), packId)),
-    tags: (fm.tags ?? []).map(String),
-  };
+  return parseConceptSource(raw, conceptIdFromPath(relPath), packId, filePath);
 }
 
-async function readPackManifest(packPath: string): Promise<PackManifest | null> {
-  const candidates = ['okf.yaml', 'okf.json', 'manifest.yaml', 'pack.json'];
-  for (const name of candidates) {
-    const path = join(packPath, name);
-    if (!existsSync(path)) continue;
+export async function readBundleManifest(packPath: string): Promise<BundleManifest | null> {
+  const indexPath = join(packPath, 'index.md');
+  if (!existsSync(indexPath)) return null;
 
-    const raw = await readFile(path, 'utf-8');
-    if (name.endsWith('.json')) {
-      return JSON.parse(raw) as PackManifest;
-    }
-    const { parse } = await import('yaml');
-    return parse(raw) as PackManifest;
+  const raw = await readFile(indexPath, 'utf-8');
+  try {
+    const { data } = matter(raw);
+    const manifest = data as BundleManifest;
+    if (Object.keys(data).length === 0) return null;
+    return manifest;
+  } catch {
+    return null;
   }
-  return null;
 }
 
 async function hashPack(packPath: string): Promise<string> {
@@ -93,31 +141,107 @@ export async function loadPacks(): Promise<PackInfo[]> {
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
     const packPath = join(PACKS_DIR, entry.name);
-    const manifest = await readPackManifest(packPath);
-    const mdFiles = await glob('**/*.md', { cwd: packPath, nodir: true });
-    packs.push({
-      id: manifest?.id ?? entry.name,
-      name: manifest?.name ?? entry.name,
-      version: manifest?.version,
-      description: manifest?.description,
-      path: packPath,
-      conceptCount: mdFiles.length,
-    });
+    packs.push(await describePack(packPath, entry.name));
   }
 
   return packs;
 }
 
-export async function parseConcepts(packPath: string, packId: string): Promise<ConceptNode[]> {
+async function describePack(packPath: string, fallbackId: string): Promise<PackInfo> {
+  const manifest = await readBundleManifest(packPath);
+  const conceptFiles = await findConceptFiles(packPath);
+  return {
+    id: manifest?.id ?? fallbackId,
+    name: manifest?.name ?? fallbackId,
+    okfVersion: manifest?.okf_version,
+    version: manifest?.version,
+    description: manifest?.description,
+    path: packPath,
+    conceptCount: conceptFiles.length,
+  };
+}
+
+export async function findConceptFiles(packPath: string): Promise<string[]> {
   const mdFiles = await glob('**/*.md', { cwd: packPath, nodir: true, absolute: true });
+  return mdFiles.filter((file) => {
+    const relPath = relative(packPath, file).replace(/\\/g, '/');
+    if (isReservedFile(relPath)) return false;
+    if (!relPath.includes('/') && SKIPPED_ROOT_FILES.has(relPath.toLowerCase())) return false;
+    return true;
+  });
+}
+
+export async function parseConcepts(packPath: string, packId: string): Promise<ConceptNode[]> {
+  const files = await findConceptFiles(packPath);
   const concepts: ConceptNode[] = [];
 
-  for (const file of mdFiles) {
-    const concept = await parseConceptFile(file, packId);
+  for (const file of files) {
+    const concept = await parseConceptFile(file, packId, packPath);
     if (concept) concepts.push(concept);
   }
 
   return concepts;
+}
+
+export async function checkPackConformance(
+  packPath: string,
+  packId: string,
+): Promise<ConformanceIssue[]> {
+  const issues: ConformanceIssue[] = [];
+  const files = await findConceptFiles(packPath);
+
+  for (const file of files) {
+    const raw = await readFile(file, 'utf-8');
+    let data: Record<string, unknown>;
+    try {
+      data = matter(raw).data as Record<string, unknown>;
+    } catch {
+      issues.push({
+        packId,
+        filePath: file,
+        rule: '§9.1',
+        message: 'Frontmatter is not parseable YAML',
+      });
+      continue;
+    }
+
+    if (!raw.trimStart().startsWith('---')) {
+      issues.push({
+        packId,
+        filePath: file,
+        rule: '§9.1',
+        message: 'Concept document is missing a YAML frontmatter block',
+      });
+      continue;
+    }
+
+    const type = data.type;
+    if (typeof type !== 'string' || type.trim() === '') {
+      issues.push({
+        packId,
+        filePath: file,
+        rule: '§9.2',
+        message: 'Frontmatter is missing a non-empty `type` field',
+      });
+    }
+  }
+
+  const indexFiles = await glob('**/index.md', { cwd: packPath, nodir: true, absolute: true });
+  for (const file of indexFiles) {
+    const relPath = relative(packPath, file).replace(/\\/g, '/');
+    if (relPath === 'index.md') continue;
+    const raw = await readFile(file, 'utf-8');
+    if (raw.trimStart().startsWith('---')) {
+      issues.push({
+        packId,
+        filePath: file,
+        rule: '§6/§11',
+        message: 'Frontmatter is only permitted in the bundle-root index.md',
+      });
+    }
+  }
+
+  return issues;
 }
 
 export async function packNeedsRebuild(packId: string, packPath: string): Promise<boolean> {
@@ -128,10 +252,6 @@ export async function packNeedsRebuild(packId: string, packPath: string): Promis
     return true;
   }
   return false;
-}
-
-export function findConceptFiles(packPath: string): Promise<string[]> {
-  return glob('**/*.md', { cwd: packPath, nodir: true, absolute: true });
 }
 
 export function conceptIdFromQuery(query: string, packId?: string): string {
@@ -152,7 +272,6 @@ function extractSearchTerms(query: string): string[] {
     .split(/\s+/)
     .filter((w) => w.length > 1 && !STOP_WORDS.has(w));
 
-  // Preserve camelCase API identifiers like useState as a single term
   const apiMatch = cleaned.match(/\b[a-z][a-zA-Z0-9]*\b/g);
   if (apiMatch) {
     for (const id of apiMatch) {
@@ -189,19 +308,9 @@ export function matchConcepts(nodes: ConceptNode[], query: string): ConceptNode[
 }
 
 export async function finalizePackInstall(destPath: string, packId?: string): Promise<PackInfo> {
-  const manifest = await readPackManifest(destPath);
-  const mdFiles = await glob('**/*.md', { cwd: destPath, nodir: true });
-  const resolvedId = manifest?.id ?? packId ?? basename(destPath);
-  await setPackHash(resolvedId, await hashPack(destPath));
-
-  return {
-    id: resolvedId,
-    name: manifest?.name ?? resolvedId,
-    version: manifest?.version,
-    description: manifest?.description,
-    path: destPath,
-    conceptCount: mdFiles.length,
-  };
+  const info = await describePack(destPath, packId ?? basename(destPath));
+  await setPackHash(info.id, await hashPack(destPath));
+  return info;
 }
 
 export async function installPackFromPath(source: string): Promise<PackInfo> {
@@ -262,4 +371,4 @@ export async function installPack(
   return installPackFromPath(source);
 }
 
-export { slugify, resolveRef };
+export { slugify };

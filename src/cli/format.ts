@@ -50,12 +50,12 @@ export function formatNearHits(query: string, hits: ConceptNode[]): string {
 
 export function formatNearMatchNotice(query: string, node: ConceptNode): string {
   const q = query.toLowerCase();
-  const conceptId = (node.id.split(':')[1] ?? node.id).toLowerCase();
+  const conceptId = node.conceptId.toLowerCase();
   if (
     q === node.id.toLowerCase() ||
     q === node.title.toLowerCase() ||
     q === conceptId ||
-    node.id.toLowerCase().endsWith(`:${q}`)
+    q === conceptId.split('/').pop()
   ) {
     return '';
   }
